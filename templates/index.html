@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Oracle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .signal-positive { border-left: 4px solid #22c55e; }
+        .signal-negative { border-left: 4px solid #ef4444; }
+        .signal-neutral { border-left: 4px solid #94a3b8; }
+        .report-content h2 { font-size: 1.25rem; font-weight: 700; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #1e293b; }
+        .report-content ul, .report-content ol { padding-left: 1.5rem; margin: 0.5rem 0; }
+        .report-content li { margin: 0.25rem 0; }
+        .report-content strong { color: #0f172a; }
+        .report-content a { color: #2563eb; text-decoration: underline; }
+        @keyframes pulse-border { 0%, 100% { border-color: #6366f1; } 50% { border-color: #a5b4fc; } }
+        .loading-ring { animation: pulse-border 1.5s ease-in-out infinite; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex items-center gap-3">
+            <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold text-slate-900">Stock Oracle</h1>
+                <p class="text-xs text-slate-500">AI Forecast + Market Intelligence</p>
+            </div>
+        </div>
+    </header>
+
+    <!-- Input Section -->
+    <main class="max-w-6xl mx-auto px-4 py-8">
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
+            <div class="flex flex-col sm:flex-row gap-4 items-end">
+                <div class="flex-1">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Stock Ticker</label>
+                    <input type="text" id="ticker-input" placeholder="e.g. BE, AAPL, RELIANCE.NS"
+                        class="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg font-mono uppercase">
+                </div>
+                <div class="w-48">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Forecast Horizon</label>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="horizon-slider" min="1" max="12" value="3"
+                            class="flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                        <span id="horizon-value" class="text-lg font-semibold text-slate-700 w-16 text-center">3 mo</span>
+                    </div>
+                </div>
+                <button id="analyze-btn" onclick="runAnalysis()"
+                    class="px-6 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+                    Analyze
+                </button>
+            </div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="hidden">
+            <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 loading-ring p-12 text-center">
+                <div class="inline-block w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                <p class="text-lg font-medium text-slate-700">Analyzing <span id="loading-ticker" class="font-mono"></span>...</p>
+                <p class="text-sm text-slate-500 mt-1">Fetching market data and running AI forecast</p>
+            </div>
+        </div>
+
+        <!-- Error State -->
+        <div id="error" class="hidden">
+            <div class="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+                <p class="text-red-700 font-medium" id="error-message"></p>
+            </div>
+        </div>
+
+        <!-- Results -->
+        <div id="results" class="hidden space-y-6">
+
+            <!-- Header Card -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-900" id="result-name"></h2>
+                        <p class="text-slate-500" id="result-ticker-label"></p>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-3xl font-bold text-slate-900" id="result-price"></p>
+                        <div id="result-badge" class="inline-block px-4 py-1 rounded-full text-white font-bold text-lg mt-1"></div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-4 border-t border-slate-100">
+                    <div><span class="text-xs text-slate-500">52-Week Low</span><p class="font-semibold" id="stat-52low"></p></div>
+                    <div><span class="text-xs text-slate-500">52-Week High</span><p class="font-semibold" id="stat-52high"></p></div>
+                    <div><span class="text-xs text-slate-500">Market Cap</span><p class="font-semibold" id="stat-mcap"></p></div>
+                    <div><span class="text-xs text-slate-500">Volume</span><p class="font-semibold" id="stat-volume"></p></div>
+                </div>
+            </div>
+
+            <!-- Chart -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <h3 class="text-lg font-bold text-slate-900 mb-4">Price History + AI Forecast</h3>
+                <div id="price-chart" style="height: 400px;"></div>
+                <p class="text-xs text-slate-400 mt-2" id="model-used-label"></p>
+            </div>
+
+            <!-- Signal Cards -->
+            <div>
+                <h3 class="text-lg font-bold text-slate-900 mb-4">Signal Scorecard</h3>
+                <p class="text-sm text-slate-500 mb-3">Composite Score: <span id="total-score" class="font-bold"></span></p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" id="signals-grid"></div>
+            </div>
+
+            <!-- Data Tables -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                <!-- Fundamentals -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 class="text-lg font-bold text-slate-900 mb-4">Fundamentals</h3>
+                    <table class="w-full text-sm" id="fundamentals-table">
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <!-- Analyst Targets -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 class="text-lg font-bold text-slate-900 mb-4">Analyst Targets</h3>
+                    <div id="analyst-content"></div>
+                </div>
+
+                <!-- Institutional Holders -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 class="text-lg font-bold text-slate-900 mb-4">Top Institutional Holders</h3>
+                    <table class="w-full text-sm" id="institutions-table">
+                        <thead><tr class="text-left text-slate-500 border-b"><th class="pb-2">Holder</th><th class="pb-2 text-right">% Held</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <!-- Insider Activity -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 class="text-lg font-bold text-slate-900 mb-4">Recent Insider Transactions</h3>
+                    <p class="text-sm font-medium mb-2" id="insider-direction"></p>
+                    <table class="w-full text-sm" id="insiders-table">
+                        <thead><tr class="text-left text-slate-500 border-b"><th class="pb-2">Insider</th><th class="pb-2">Type</th><th class="pb-2 text-right">Shares</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- News -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <h3 class="text-lg font-bold text-slate-900 mb-4">Recent News</h3>
+                <div class="space-y-3" id="news-list"></div>
+            </div>
+
+            <!-- Full Report -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <h3 class="text-lg font-bold text-slate-900 mb-4">Full Analysis Report</h3>
+                <div class="report-content prose prose-slate max-w-none text-sm leading-relaxed" id="report-content"></div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="max-w-6xl mx-auto px-4 py-8 text-center text-xs text-slate-400">
+        Stock Oracle combines AI forecasting (TimesFM) with market data (Yahoo Finance).
+        This is not financial advice. Always do your own research.
+    </footer>
+
+<script>
+const horizonSlider = document.getElementById('horizon-slider');
+const horizonValue = document.getElementById('horizon-value');
+horizonSlider.addEventListener('input', () => {
+    horizonValue.textContent = horizonSlider.value + ' mo';
+});
+
+document.getElementById('ticker-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') runAnalysis();
+});
+
+async function runAnalysis() {
+    const ticker = document.getElementById('ticker-input').value.trim();
+    if (!ticker) return;
+
+    const horizon = parseInt(horizonSlider.value);
+
+    document.getElementById('loading').classList.remove('hidden');
+    document.getElementById('loading-ticker').textContent = ticker.toUpperCase();
+    document.getElementById('results').classList.add('hidden');
+    document.getElementById('error').classList.add('hidden');
+    document.getElementById('analyze-btn').disabled = true;
+
+    try {
+        const resp = await fetch('/analyze', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ticker, horizon_months: horizon}),
+        });
+        const data = await resp.json();
+
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('analyze-btn').disabled = false;
+
+        if (data.error) {
+            document.getElementById('error-message').textContent = data.error;
+            document.getElementById('error').classList.remove('hidden');
+            return;
+        }
+
+        renderResults(data);
+    } catch (err) {
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('analyze-btn').disabled = false;
+        document.getElementById('error-message').textContent = 'Network error: ' + err.message;
+        document.getElementById('error').classList.remove('hidden');
+    }
+}
+
+function renderResults(data) {
+    const md = data.market_data;
+    const fc = data.forecast;
+    const an = data.analysis;
+    const curr = md.current;
+    const currency = curr.currency || 'USD';
+
+    // Header
+    document.getElementById('result-name').textContent = curr.name;
+    document.getElementById('result-ticker-label').textContent = data.ticker;
+    document.getElementById('result-price').textContent = currency + ' ' + fmt(curr.price);
+
+    const badge = document.getElementById('result-badge');
+    badge.textContent = an.recommendation;
+    badge.style.backgroundColor = an.color;
+
+    document.getElementById('stat-52low').textContent = currency + ' ' + fmt(curr.fifty_two_week_low);
+    document.getElementById('stat-52high').textContent = currency + ' ' + fmt(curr.fifty_two_week_high);
+    document.getElementById('stat-mcap').textContent = fmtLarge(curr.market_cap);
+    document.getElementById('stat-volume').textContent = fmtLarge(curr.volume);
+
+    // Chart
+    renderChart(md.price_history, fc, data.forecast_dates, currency);
+    document.getElementById('model-used-label').textContent = 'Model: ' + (fc.model_used === 'timesfm' ? 'TimesFM 2.5 (200M)' : 'Trend Extrapolation (fallback)');
+
+    // Signals
+    document.getElementById('total-score').textContent = an.total_score + '/' + an.max_possible_score;
+    const grid = document.getElementById('signals-grid');
+    grid.innerHTML = '';
+    for (const sig of an.signals) {
+        const cls = sig.score > 0 ? 'signal-positive' : sig.score < 0 ? 'signal-negative' : 'signal-neutral';
+        const scoreColor = sig.score > 0 ? 'text-green-600' : sig.score < 0 ? 'text-red-600' : 'text-slate-500';
+        const scoreLabel = sig.score > 0 ? '+' + sig.score : sig.score;
+        grid.innerHTML += `
+            <div class="bg-white rounded-lg border border-slate-200 p-4 ${cls}">
+                <div class="flex justify-between items-start">
+                    <span class="text-sm font-semibold text-slate-800">${sig.name}</span>
+                    <span class="text-lg font-bold ${scoreColor}">${scoreLabel}</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-1">${sig.detail}</p>
+            </div>`;
+    }
+
+    // Fundamentals
+    const fundBody = document.querySelector('#fundamentals-table tbody');
+    fundBody.innerHTML = '';
+    const fund = md.fundamentals;
+    const fundRows = [
+        ['P/E (Trailing)', fund.pe_ratio, v => v.toFixed(1)],
+        ['P/E (Forward)', fund.forward_pe, v => v.toFixed(1)],
+        ['PEG Ratio', fund.peg_ratio, v => v.toFixed(2)],
+        ['Revenue', fund.revenue, v => fmtLarge(v)],
+        ['Revenue Growth', fund.revenue_growth, v => (v * 100).toFixed(1) + '%'],
+        ['Profit Margin', fund.profit_margins, v => (v * 100).toFixed(1) + '%'],
+        ['Operating Margin', fund.operating_margins, v => (v * 100).toFixed(1) + '%'],
+        ['EPS (Trailing)', fund.eps_trailing, v => currency + ' ' + v.toFixed(2)],
+        ['EPS (Forward)', fund.eps_forward, v => currency + ' ' + v.toFixed(2)],
+        ['Debt/Equity', fund.debt_to_equity, v => v.toFixed(1)],
+        ['ROE', fund.return_on_equity, v => (v * 100).toFixed(1) + '%'],
+        ['Beta', fund.beta, v => v.toFixed(2)],
+        ['Dividend Yield', fund.dividend_yield, v => (v * 100).toFixed(2) + '%'],
+    ];
+    for (const [label, val, formatter] of fundRows) {
+        if (val != null) {
+            fundBody.innerHTML += `<tr class="border-b border-slate-50"><td class="py-1.5 text-slate-600">${label}</td><td class="py-1.5 text-right font-medium">${formatter(val)}</td></tr>`;
+        }
+    }
+
+    // Analyst
+    const analystDiv = document.getElementById('analyst-content');
+    const a = md.analyst;
+    if (a.target_mean) {
+        const upside = ((a.target_mean - curr.price) / curr.price * 100).toFixed(1);
+        analystDiv.innerHTML = `
+            <div class="space-y-2 text-sm">
+                <p>Consensus: <span class="font-semibold">${(a.recommendation || 'N/A').replace('_', ' ')}</span> (${a.num_analysts || '?'} analysts)</p>
+                <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-3">
+                    <div><span class="text-xs text-slate-500">Low</span><p class="font-semibold">${currency} ${fmt(a.target_low)}</p></div>
+                    <div><span class="text-xs text-slate-500">Mean</span><p class="font-bold text-indigo-600">${currency} ${fmt(a.target_mean)}</p><p class="text-xs ${parseFloat(upside) > 0 ? 'text-green-600' : 'text-red-600'}">${upside > 0 ? '+' : ''}${upside}%</p></div>
+                    <div><span class="text-xs text-slate-500">High</span><p class="font-semibold">${currency} ${fmt(a.target_high)}</p></div>
+                </div>
+            </div>`;
+        if (a.recommendations_summary && a.recommendations_summary.length) {
+            let recHtml = '<div class="mt-3"><p class="text-xs text-slate-500 mb-1">Recent actions:</p>';
+            for (const r of a.recommendations_summary.slice(0, 5)) {
+                if (r.firm) recHtml += `<p class="text-xs">${r.firm}: <span class="font-medium">${r.grade}</span> (${r.action})</p>`;
+            }
+            recHtml += '</div>';
+            analystDiv.innerHTML += recHtml;
+        }
+    } else {
+        analystDiv.innerHTML = '<p class="text-sm text-slate-500">No analyst data available</p>';
+    }
+
+    // Institutions
+    const instBody = document.querySelector('#institutions-table tbody');
+    instBody.innerHTML = '';
+    for (const h of (md.institutions.holders || []).slice(0, 10)) {
+        const pct = h.pct_held && h.pct_held < 1 ? (h.pct_held * 100).toFixed(2) + '%' : '-';
+        instBody.innerHTML += `<tr class="border-b border-slate-50"><td class="py-1.5 text-slate-700">${h.holder}</td><td class="py-1.5 text-right font-medium">${pct}</td></tr>`;
+    }
+    if (!md.institutions.holders?.length) {
+        instBody.innerHTML = '<tr><td colspan="2" class="py-2 text-slate-500 text-center">No data available</td></tr>';
+    }
+
+    // Insiders
+    const dir = md.insiders.net_direction;
+    const dirEl = document.getElementById('insider-direction');
+    if (dir && dir !== 'unknown') {
+        const dirColor = dir === 'net_buying' ? 'text-green-600' : dir === 'net_selling' ? 'text-red-600' : 'text-slate-600';
+        dirEl.innerHTML = `Direction: <span class="font-bold ${dirColor}">${dir.replace('_', ' ')}</span>`;
+    } else {
+        dirEl.textContent = '';
+    }
+    const insBody = document.querySelector('#insiders-table tbody');
+    insBody.innerHTML = '';
+    for (const t of (md.insiders.transactions || []).slice(0, 8)) {
+        insBody.innerHTML += `<tr class="border-b border-slate-50"><td class="py-1.5 text-slate-700">${t.insider}</td><td class="py-1.5">${t.type}</td><td class="py-1.5 text-right font-medium">${fmtLarge(t.shares)}</td></tr>`;
+    }
+    if (!md.insiders.transactions?.length) {
+        insBody.innerHTML = '<tr><td colspan="3" class="py-2 text-slate-500 text-center">No data available</td></tr>';
+    }
+
+    // News
+    const newsList = document.getElementById('news-list');
+    newsList.innerHTML = '';
+    for (const n of (md.news || []).slice(0, 6)) {
+        const link = n.link ? `<a href="${n.link}" target="_blank" class="text-indigo-600 hover:text-indigo-800 font-medium">${n.title || 'Untitled'}</a>` : (n.title || 'Untitled');
+        newsList.innerHTML += `<div class="border-b border-slate-100 pb-2"><p class="text-sm">${link}</p><p class="text-xs text-slate-400">${n.publisher || ''}</p></div>`;
+    }
+    if (!md.news?.length) {
+        newsList.innerHTML = '<p class="text-sm text-slate-500">No recent news</p>';
+    }
+
+    // Report
+    const reportDiv = document.getElementById('report-content');
+    reportDiv.innerHTML = markdownToHtml(an.report);
+
+    document.getElementById('results').classList.remove('hidden');
+    document.getElementById('results').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function renderChart(history, forecast, forecastDates, currency) {
+    const dates = history.dates || [];
+    const prices = history.prices || [];
+
+    const traces = [];
+
+    // Historical prices
+    traces.push({
+        x: dates,
+        y: prices,
+        type: 'scatter',
+        mode: 'lines+markers',
+        name: 'Historical',
+        line: {color: '#4f46e5', width: 2},
+        marker: {size: 4},
+    });
+
+    // Forecast line (connect from last historical point)
+    const fcDates = [dates[dates.length - 1], ...forecastDates];
+    const fcPoints = [prices[prices.length - 1], ...forecast.point_forecast];
+
+    traces.push({
+        x: fcDates,
+        y: fcPoints,
+        type: 'scatter',
+        mode: 'lines+markers',
+        name: 'Forecast',
+        line: {color: '#f59e0b', width: 2, dash: 'dash'},
+        marker: {size: 6, symbol: 'diamond'},
+    });
+
+    // Confidence band
+    if (forecast.quantiles && forecast.quantiles.low && forecast.quantiles.high) {
+        const bandDates = [dates[dates.length - 1], ...forecastDates];
+        const bandLow = [prices[prices.length - 1], ...forecast.quantiles.low];
+        const bandHigh = [prices[prices.length - 1], ...forecast.quantiles.high];
+
+        traces.push({
+            x: [...bandDates, ...bandDates.slice().reverse()],
+            y: [...bandHigh, ...bandLow.slice().reverse()],
+            type: 'scatter',
+            fill: 'toself',
+            fillcolor: 'rgba(245, 158, 11, 0.15)',
+            line: {color: 'transparent'},
+            name: 'Confidence Range',
+            showlegend: true,
+            hoverinfo: 'skip',
+        });
+    }
+
+    const layout = {
+        margin: {l: 60, r: 20, t: 10, b: 40},
+        xaxis: {title: '', gridcolor: '#f1f5f9'},
+        yaxis: {title: currency, gridcolor: '#f1f5f9'},
+        legend: {orientation: 'h', y: -0.15},
+        plot_bgcolor: 'white',
+        paper_bgcolor: 'white',
+        hovermode: 'x unified',
+        shapes: [{
+            type: 'line',
+            x0: dates[dates.length - 1],
+            x1: dates[dates.length - 1],
+            y0: 0,
+            y1: 1,
+            yref: 'paper',
+            line: {color: '#94a3b8', width: 1, dash: 'dot'},
+        }],
+    };
+
+    Plotly.newPlot('price-chart', traces, layout, {responsive: true, displayModeBar: false});
+}
+
+function fmt(v) {
+    if (v == null) return '-';
+    return Number(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function fmtLarge(v) {
+    if (v == null) return '-';
+    const n = Number(v);
+    if (n >= 1e12) return (n / 1e12).toFixed(2) + 'T';
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return n.toLocaleString();
+}
+
+function markdownToHtml(md) {
+    if (!md) return '';
+    let html = md
+        .replace(/## (.+)/g, '<h2>$1</h2>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.+?)\*/g, '<em>$1</em>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
+        .replace(/^  - (.+)/gm, '<li>$1</li>')
+        .replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+
+    html = html.split('\n\n').map(p => {
+        p = p.trim();
+        if (!p || p.startsWith('<h2>') || p.startsWith('<ul>') || p.startsWith('<li>')) return p;
+        return '<p>' + p + '</p>';
+    }).join('\n');
+
+    return html;
+}
+</script>
+</body>
+</html>

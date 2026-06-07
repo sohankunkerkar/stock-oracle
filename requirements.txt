@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+jinja2
+yfinance
+timesfm[torch]
+torch
+numpy
+pandas
+python-dateutil
